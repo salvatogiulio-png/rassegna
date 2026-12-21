@@ -114,8 +114,21 @@ def song(today):
     url = "https://query.wikidata.org/sparql?" + urllib.parse.urlencode({"query": q, "format": "json"})
     r = json.loads(get(url))["results"]["bindings"][0]
     title, artist = r["l"]["value"], r["a"]["value"]
-    yt = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(f"{artist} {title}")
-    return f'<article>{link(f"{artist} – {title}", yt)}<p>Uscita il {today:%d/%m}/{r["d"]["value"][:4]}</p></article>'
+    term = f"{artist} {title}"
+    api = "https://itunes.apple.com/search?" + urllib.parse.urlencode(
+        {"term": term, "country": "it", "entity": "song", "limit": 1})
+    url, cover = "https://music.apple.com/it/search?term=" + urllib.parse.quote(term), ""
+    try:
+        res = json.loads(get(api))["results"]
+        if res:
+            url = res[0]["trackViewUrl"]
+            img = res[0]["artworkUrl100"].replace("100x100", "600x600")
+            cover = (f'<a href="{html.escape(url)}"><img src="{html.escape(img)}" alt="Copertina" '
+                     'style="width:100%;max-width:260px;border-radius:8px;margin-bottom:8px"></a><br>')
+    except Exception as e:
+        print("canzone apple", e)
+    return (f'<article>{cover}{link(f"{artist} – {title}", url)}'
+            f'<p>Uscita il {today:%d/%m}/{r["d"]["value"][:4]} · Apple Music</p></article>')
 
 def card(s, bot, title, url, desc, button=True):
     out = f"<article>{link(title, url)}<p>{html.escape(desc)}</p>"
