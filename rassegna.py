@@ -71,18 +71,6 @@ def commands(s):
                 if 0 <= i < len(s["follow"]):
                     send(f"Rimosso: {html.escape(s['follow'].pop(i)['q'])}")
 
-def section(s, name, items):
-    if not items:
-        send(f"<b>{name}</b>\nNessuna notizia trovata.")
-        return
-    rows, buttons = [], []
-    for i, (title, url) in enumerate(items, 1):
-        k = key(title)
-        s["items"][k] = title
-        rows.append(f"{i}. {link(title, url)}")
-        buttons.append({"text": f"⭐ Segui {i}", "callback_data": k})
-    send(f"<b>{name}</b>\n" + "\n\n".join(rows), buttons)
-
 def history(today):
     mesi = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
     day = "1º" if today.day == 1 else str(today.day)
@@ -95,9 +83,22 @@ def history(today):
     events = [l.strip() for l in part.splitlines() if re.match(r"\s*\d{1,4}\s*[–-]", l)]
     return f"{page}, {events[today.year % len(events)]}"
 
+def telegraph(method, **params):
+    data = urllib.parse.urlencode(params).encode()
+    with urllib.request.urlopen(f"https://api.telegra.ph/{method}", data, timeout=30) as r:
+        return json.load(r)["result"]
+
+def node(tag, *children, **attrs):
+    return {"tag": tag, "children": list(children), **({"attrs": attrs} if attrs else {})}
+
+def publish(title, content):
+    token = telegraph("createAccount", short_name="rassegna")["access_token"]
+    return telegraph("createPage", access_token=token, title=title,
+                     content=json.dumps(content, ensure_ascii=False))["url"]
+
 def digest(s, today):
     s["items"] = dict(list(s["items"].items())[-100:])
-    send(f"☀️ <b>Rassegna del {today:%d/%m/%Y}</b>")
+    page, buttons = [], []
     sections = [
         ("📚 Fumetti", lambda: search("fumetti nuove uscite when:7d", 4)),
         ("🏎️ Formula 1", lambda: search('"Formula 1" when:2d', 2)),
@@ -105,23 +106,39 @@ def digest(s, today):
         ("🌍 Mondo", lambda: feed(f"{BASE}/headlines/section/topic/WORLD?{LOC}", 2)),
     ]
     for name, load in sections:
+        page.append(node("h3", name))
         try:
-            section(s, name, load())
+            for title, url in load():
+                k = key(title)
+                s["items"][k] = title
+                n = len(buttons) + 1
+                page.append(node("p", f"{n}. ", node("a", title, href=url)))
+                buttons.append({"text": f"⭐ {n}", "callback_data": k})
         except Exception as e:
             print(name, e)
-            send(f"{name}: non disponibile oggi.")
+            page.append(node("p", "Non disponibile oggi."))
     try:
-        send(f"📜 <b>Accadde oggi</b>\n{html.escape(history(today))}")
+        page += [node("h3", "📜 Accadde oggi"), node("p", history(today))]
     except Exception as e:
         print("storia", e)
+    updated = []
     for f in s["follow"]:
         try:
             new = [(t, u) for t, u in search(f["q"], 20) if key(t) not in f["seen"]][:3]
             if new:
-                send(f"⭐ <b>{html.escape(f['q'])}</b>\n" + "\n\n".join(link(t, u) for t, u in new))
-                f["seen"] = (f["seen"] + [key(t) for t, _ in new])[-200:]
+                page.append(node("h3", "⭐ " + f["q"]))
+                page += [node("p", node("a", t, href=u)) for t, u in new]
+                updated.append((f, [key(t) for t, _ in new]))
         except Exception as e:
             print(f["q"], e)
+    title = f"Rassegna del {today:%d/%m/%Y}"
+    url = publish(title, page)
+    rows = [buttons[i:i + 5] for i in range(0, len(buttons), 5)]
+    tg("sendMessage", chat_id=CHAT, parse_mode="HTML",
+       text=f"☀️ {link(title, url)}\n\nPer seguire una notizia premi il suo numero.",
+       reply_markup=json.dumps({"inline_keyboard": rows}))
+    for f, keys in updated:
+        f["seen"] = (f["seen"] + keys)[-200:]
 
 def main():
     try:
