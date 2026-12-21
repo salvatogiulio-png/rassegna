@@ -204,6 +204,11 @@ def digest(s, today):
     ]
     for name, load in sections:
         page.append(f"<h2>{name}</h2>")
+        if name == "Formula 1":
+            try:
+                page.append(next_race(today))
+            except Exception as e:
+                print("calendario", e)
         try:
             page += [card(s, bot, *item) for item in load()] or ["<p>Nessuna notizia.</p>"]
         except Exception as e:
@@ -213,10 +218,6 @@ def digest(s, today):
         page.append(f"<h2>Accadde oggi</h2><article>{html.escape(history(today))}</article>")
     except Exception as e:
         print("storia", e)
-    try:
-        page.append("<h2>Prossimo GP</h2>" + next_race(today))
-    except Exception as e:
-        print("calendario", e)
     if today.weekday() == 3:  # giovedì
         page.append('<h2>Uscite della settimana</h2><article>'
                     + link("Sito Panini Comics", "https://comics.panini.it") + "</article>")
