@@ -1,4 +1,4 @@
-import os, re, json, html, hashlib, datetime as dt
+import os, sys, re, json, html, hashlib, datetime as dt
 import urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
@@ -26,12 +26,18 @@ def send(text, buttons=None):
     tg("sendMessage", chat_id=CHAT, text=text, parse_mode="HTML",
        disable_web_page_preview="true", **extra)
 
+def clean(text):
+    text = " ".join(re.sub(r"<[^>]+>", " ", html.unescape(text or "")).split())
+    return text if len(text) <= 220 else text[:220].rsplit(" ", 1)[0] + "…"
+
 def feed(url, n):
     items = ET.fromstring(get(url)).findall("./channel/item")[:n]
-    return [(i.findtext("title"), i.findtext("link")) for i in items]
+    return [(i.findtext("title"), i.findtext("link"), clean(i.findtext("description")))
+            for i in items]
 
 def search(q, n):
-    return feed(f"{BASE}/search?q={urllib.parse.quote(q)}&{LOC}", n)
+    q = urllib.parse.quote(q)
+    return feed(f"https://www.bing.com/news/search?q={q}&format=rss&setlang=it&cc=it", n)
 
 def link(title, url):
     return f'<a href="{html.escape(url)}">{html.escape(title)}</a>'
@@ -47,7 +53,7 @@ def keywords(title):
 def follow(s, query):
     if any(f["q"] == query for f in s["follow"]):
         return
-    seen = [key(t) for t, _ in search(query, 20)]
+    seen = [key(t) for t, _, _ in search(query, 20)]
     s["follow"].append({"q": query, "seen": seen})
     send(f"⭐ Seguo: {html.escape(query)}")
 
@@ -61,7 +67,9 @@ def commands(s):
                 follow(s, keywords(title))
         elif msg and str(msg["chat"]["id"]) == CHAT:
             cmd, _, arg = msg.get("text", "").partition(" ")
-            if cmd == "/segui" and arg.strip():
+            if cmd == "/start" and arg.startswith("f_") and arg[2:] in s["items"]:
+                follow(s, keywords(s["items"][arg[2:]]))
+            elif cmd == "/segui" and arg.strip():
                 follow(s, arg.strip())
             elif cmd == "/lista":
                 rows = [f"{i}. {html.escape(f['q'])}" for i, f in enumerate(s["follow"], 1)]
@@ -83,62 +91,69 @@ def history(today):
     events = [l.strip() for l in part.splitlines() if re.match(r"\s*\d{1,4}\s*[–-]", l)]
     return f"{page}, {events[today.year % len(events)]}"
 
-def telegraph(method, **params):
-    data = urllib.parse.urlencode(params).encode()
-    with urllib.request.urlopen(f"https://api.telegra.ph/{method}", data, timeout=30) as r:
-        return json.load(r)["result"]
+CSS = """:root{--bg:#f4f1ea;--card:#fff;--ink:#1c1b19;--mute:#66615a;--acc:#c8341f}
+@media(prefers-color-scheme:dark){:root{--bg:#141312;--card:#211f1d;--ink:#f0ece4;--mute:#aaa49a;--acc:#ff7a5c}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+h1{font:700 2rem Georgia,serif;margin:12px 0;border-bottom:4px solid var(--acc)}
+h2{font-size:.85rem;text-transform:uppercase;letter-spacing:.08em;color:var(--acc);margin-top:28px}
+article{background:var(--card);border-radius:14px;padding:14px 16px;margin:10px 0;box-shadow:0 2px 8px #0002}
+article>a{color:var(--ink);font:700 1.1rem/1.3 Georgia,serif;text-decoration:none}
+p{color:var(--mute);margin:8px 0}
+.f{display:inline-block;border:1px solid var(--acc);color:var(--acc);border-radius:99px;padding:5px 14px;text-decoration:none;font-size:.85rem}"""
 
-def node(tag, *children, **attrs):
-    return {"tag": tag, "children": list(children), **({"attrs": attrs} if attrs else {})}
-
-def publish(title, content):
-    token = telegraph("createAccount", short_name="rassegna")["access_token"]
-    return telegraph("createPage", access_token=token, title=title,
-                     content=json.dumps(content, ensure_ascii=False))["url"]
+def card(s, bot, title, url, desc, button=True):
+    out = f"<article>{link(title, url)}<p>{html.escape(desc)}</p>"
+    if button:
+        k = key(title)
+        s["items"][k] = title
+        out += f'<a class="f" href="https://t.me/{bot}?start=f_{k}">⭐ Segui</a>'
+    return out + "</article>"
 
 def digest(s, today):
     s["items"] = dict(list(s["items"].items())[-100:])
-    page, buttons = [], []
+    bot = tg("getMe")["username"]
+    page = []
+    ansa = "https://www.ansa.it/sito/notizie"
     sections = [
-        ("📚 Fumetti", lambda: search("fumetti nuove uscite when:7d", 4)),
-        ("🏎️ Formula 1", lambda: search('"Formula 1" when:2d', 2)),
-        ("🇮🇹 Italia", lambda: feed(f"{BASE}/headlines/section/topic/NATION?{LOC}", 2)),
-        ("🌍 Mondo", lambda: feed(f"{BASE}/headlines/section/topic/WORLD?{LOC}", 2)),
+        ("📚 Fumetti", lambda: search("fumetti nuove uscite", 4)),
+        ("🏎️ Formula 1", lambda: search("Formula 1", 2)),
+        ("🇮🇹 Italia", lambda: feed(f"{ansa}/cronaca/cronaca_rss.xml", 2)),
+        ("🌍 Mondo", lambda: feed(f"{ansa}/mondo/mondo_rss.xml", 2)),
     ]
     for name, load in sections:
-        page.append(node("h3", name))
+        page.append(f"<h2>{name}</h2>")
         try:
-            for title, url in load():
-                k = key(title)
-                s["items"][k] = title
-                n = len(buttons) + 1
-                page.append(node("p", f"{n}. ", node("a", title, href=url)))
-                buttons.append({"text": f"⭐ {n}", "callback_data": k})
+            page += [card(s, bot, *item) for item in load()] or ["<p>Nessuna notizia.</p>"]
         except Exception as e:
             print(name, e)
-            page.append(node("p", "Non disponibile oggi."))
+            page.append("<p>Non disponibile oggi.</p>")
     try:
-        page += [node("h3", "📜 Accadde oggi"), node("p", history(today))]
+        page.append(f"<h2>📜 Accadde oggi</h2><article>{html.escape(history(today))}</article>")
     except Exception as e:
         print("storia", e)
-    updated = []
     for f in s["follow"]:
         try:
-            new = [(t, u) for t, u in search(f["q"], 20) if key(t) not in f["seen"]][:3]
+            new = [x for x in search(f["q"], 20) if key(x[0]) not in f["seen"]][:3]
             if new:
-                page.append(node("h3", "⭐ " + f["q"]))
-                page += [node("p", node("a", t, href=u)) for t, u in new]
-                updated.append((f, [key(t) for t, _ in new]))
+                page.append(f"<h2>⭐ {html.escape(f['q'])}</h2>")
+                page += [card(s, bot, *x, button=False) for x in new]
+                f["seen"] = (f["seen"] + [key(x[0]) for x in new])[-200:]
         except Exception as e:
             print(f["q"], e)
     title = f"Rassegna del {today:%d/%m/%Y}"
-    url = publish(title, page)
-    rows = [buttons[i:i + 5] for i in range(0, len(buttons), 5)]
-    tg("sendMessage", chat_id=CHAT, parse_mode="HTML",
-       text=f"☀️ {link(title, url)}\n\nPer seguire una notizia premi il suo numero.",
-       reply_markup=json.dumps({"inline_keyboard": rows}))
-    for f, keys in updated:
-        f["seen"] = (f["seen"] + keys)[-200:]
+    os.makedirs("docs", exist_ok=True)
+    with open("docs/index.html", "w", encoding="utf-8") as fh:
+        fh.write(f'<!doctype html><html lang="it"><meta charset="utf-8">'
+                 f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+                 f'<title>{title}</title><style>{CSS}</style><main><h1>{title}</h1>{"".join(page)}</main></html>')
+    s["avvisa"] = str(today)
+
+def notify(s):
+    day = s.pop("avvisa", None)
+    if day:
+        user, repo = os.environ["GITHUB_REPOSITORY"].split("/")
+        send(link("☀️ La tua rassegna è pronta", f"https://{user.lower()}.github.io/{repo}/?d={day}"))
 
 def main():
     try:
@@ -148,6 +163,9 @@ def main():
         s = {"offset": 0, "items": {}, "follow": [], "last": ""}
     now = dt.datetime.now(ZoneInfo("Europe/Rome"))
     try:
+        if "avvisa" in sys.argv:
+            notify(s)
+            return
         commands(s)
         forced = os.environ.get("FORZA") == "true"
         if forced or (now.hour >= ORA and s["last"] != str(now.date())):
