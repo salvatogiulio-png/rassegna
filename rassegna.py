@@ -124,11 +124,12 @@ def song(today):
             url = res[0]["trackViewUrl"]
             img = res[0]["artworkUrl100"].replace("100x100", "600x600")
             cover = (f'<a href="{html.escape(url)}"><img src="{html.escape(img)}" alt="Copertina" '
-                     'style="width:100%;max-width:260px;border-radius:8px;margin-bottom:8px"></a><br>')
+                     'width="72" height="72" style="border-radius:6px;display:block;flex:none"></a>')
     except Exception as e:
         print("canzone apple", e)
-    return (f'<article>{cover}{link(f"{artist} – {title}", url)}'
-            f'<p>Uscita il {today:%d/%m}/{r["d"]["value"][:4]} · Apple Music</p></article>')
+    return (f'<article style="display:flex;gap:14px;align-items:center">{cover}'
+            f'<div>{link(f"{artist} – {title}", url)}'
+            f'<p>Uscita il {today:%d/%m}/{r["d"]["value"][:4]} · Apple Music</p></div></article>')
 
 def card(s, bot, title, url, desc, button=True):
     out = f"<article>{link(title, url)}<p>{html.escape(desc)}</p>"
@@ -142,6 +143,10 @@ def digest(s, today):
     s["items"] = dict(list(s["items"].items())[-100:])
     bot = tg("getMe")["username"]
     page = []
+    try:
+        page.append("<h2>Canzone del giorno</h2>" + song(today))
+    except Exception as e:
+        print("canzone", e)
     ansa = "https://www.ansa.it/sito/notizie"
     sections = [
         ("Fumetti", lambda: search("fumetti nuove uscite", 4)),
@@ -160,10 +165,6 @@ def digest(s, today):
         page.append(f"<h2>Accadde oggi</h2><article>{html.escape(history(today))}</article>")
     except Exception as e:
         print("storia", e)
-    try:
-        page.append("<h2>Canzone del giorno</h2>" + song(today))
-    except Exception as e:
-        print("canzone", e)
     for f in s["follow"]:
         try:
             new = [x for x in search(f["q"], 20) if key(x[0]) not in f["seen"]][:3]
