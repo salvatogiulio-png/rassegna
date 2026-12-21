@@ -181,11 +181,17 @@ def digest(s, today):
                  f'<title>{title}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap"><style>{CSS}</style><main><h1>{title}</h1>{"".join(page)}</main></html>')
     s["avvisa"] = str(today)
 
+def greeting(day):
+    d = dt.date.fromisoformat(day)
+    giorni = "lunedì martedì mercoledì giovedì venerdì sabato domenica".split()
+    mesi = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
+    return f"☀️ Buongiorno, oggi è {giorni[d.weekday()]} {d.day} {mesi[d.month - 1]} {d.year}"
+
 def notify(s):
     day = s.pop("avvisa", None)
     if day:
         user, repo = os.environ["GITHUB_REPOSITORY"].split("/")
-        send(link("☀️ La tua rassegna è pronta", f"https://{user.lower()}.github.io/{repo}/?d={day}"))
+        send(link(greeting(day), f"https://{user.lower()}.github.io/{repo}/?d={day}"))
 
 def main():
     try:
