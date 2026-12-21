@@ -192,7 +192,7 @@ def notify(s):
     day = s.pop("avvisa", None)
     if day:
         user, repo = os.environ["GITHUB_REPOSITORY"].split("/")
-        send(link(greeting(day), f"https://{user.lower()}.github.io/{repo}/?d={day}"))
+        send(link(greeting(day), f"https://{user.lower()}.github.io/{repo}/?d={day}&t={int(dt.datetime.now().timestamp())}"))
 
 def main():
     try:
