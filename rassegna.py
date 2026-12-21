@@ -143,8 +143,15 @@ def comics():
     found = {}
     for q in ("DC Comics fumetti uscite", "Marvel fumetti uscite", "Panini Comics uscite"):
         new = [x for x in search(q, 10) if x[0] not in found]
-        found.update({x[0]: x for x in new[:2]})
+        found.update({x[0]: x for x in new[:1]})
     return list(found.values())
+
+def formula1():
+    main = search("Formula 1", 2)
+    titles = {x[0] for x in main}
+    ferrari = [x for x in search("Ferrari Formula 1", 20)
+               if "ferrari" in x[0].lower() and x[0] not in titles]
+    return main + ferrari[:1]
 
 def digest(s, today):
     s["items"] = dict(list(s["items"].items())[-100:])
@@ -157,7 +164,7 @@ def digest(s, today):
     ansa = "https://www.ansa.it/sito/notizie"
     sections = [
         ("Fumetti", comics),
-        ("Formula 1", lambda: search("Formula 1", 2)),
+        ("Formula 1", formula1),
         ("🇮🇹 Italia", lambda: feed(f"{ansa}/cronaca/cronaca_rss.xml", 2)),
         ("🌍 Mondo", lambda: feed(f"{ansa}/mondo/mondo_rss.xml", 2)),
     ]
