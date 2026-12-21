@@ -153,10 +153,44 @@ def formula1():
                if "ferrari" in x[0].lower() and x[0] not in titles]
     return main + ferrari[:1]
 
+CITTA = [("Maranello", 44.53, 10.87), ("Livorno", 43.55, 10.31)]
+
+def weather(nome, lat, lon):
+    q = urllib.parse.urlencode({"latitude": lat, "longitude": lon, "timezone": "Europe/Rome",
+        "forecast_days": 1,
+        "daily": "temperature_2m_min,temperature_2m_max,precipitation_probability_max"})
+    d = json.loads(get(f"https://api.open-meteo.com/v1/forecast?{q}"))["daily"]
+    return (f"<p>{nome}: {d['temperature_2m_min'][0]:.0f}° / {d['temperature_2m_max'][0]:.0f}°, "
+            f"pioggia {d['precipitation_probability_max'][0]}%</p>")
+
+def next_race(today):
+    for year in (today.year, today.year + 1):
+        data = json.loads(get(f"https://api.jolpi.ca/ergast/f1/{year}.json"))
+        for r in data["MRData"]["RaceTable"]["Races"]:
+            if r["date"] < str(today):
+                continue
+            def when(x):
+                if "time" not in x:
+                    return f"{dt.date.fromisoformat(x['date']):%d/%m}"
+                t = dt.datetime.fromisoformat(f"{x['date']}T{x['time'].replace('Z', '+00:00')}")
+                return f"{t.astimezone(ZoneInfo('Europe/Rome')):%d/%m alle %H:%M}"
+            days = (dt.date.fromisoformat(r["date"]) - today).days
+            text = f"{r['raceName']}: gara {when(r)}"
+            if days <= 6 and "Qualifying" in r:
+                text += f", qualifiche {when(r['Qualifying'])}"
+            left = "oggi" if days == 0 else f"tra {days} giorni"
+            return f"<article>{html.escape(text)}<p>{left}</p></article>"
+    return "<p>Calendario non ancora disponibile.</p>"
+
 def digest(s, today):
     s["items"] = dict(list(s["items"].items())[-100:])
     bot = tg("getMe")["username"]
     page = []
+    for citta in CITTA:
+        try:
+            page.append(weather(*citta))
+        except Exception as e:
+            print("meteo", e)
     try:
         page.append("<h2>Canzone del giorno</h2>" + song(today))
     except Exception as e:
@@ -179,6 +213,19 @@ def digest(s, today):
         page.append(f"<h2>Accadde oggi</h2><article>{html.escape(history(today))}</article>")
     except Exception as e:
         print("storia", e)
+    try:
+        page.append("<h2>Prossimo GP</h2>" + next_race(today))
+    except Exception as e:
+        print("calendario", e)
+    if today.weekday() == 3:  # giovedì
+        page.append('<h2>Uscite della settimana</h2><article>'
+                    + link("Sito Panini Comics", "https://comics.panini.it") + "</article>")
+        try:
+            found = [x for x in search("Panini Comics Marvel DC uscite settimana", 20)
+                     if "uscite" in x[0].lower()][:3]
+            page += [card(s, bot, *x, button=False) for x in found]
+        except Exception as e:
+            print("uscite", e)
     for f in s["follow"]:
         try:
             new = [x for x in search(f["q"], 20) if key(x[0]) not in f["seen"]][:3]
