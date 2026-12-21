@@ -91,23 +91,38 @@ def history(today):
     events = [l.strip() for l in part.splitlines() if re.match(r"\s*\d{1,4}\s*[–-]", l)]
     return f"{page}, {events[today.year % len(events)]}"
 
-CSS = """:root{--bg:#f4f1ea;--card:#fff;--ink:#1c1b19;--mute:#66615a;--acc:#c8341f}
-@media(prefers-color-scheme:dark){:root{--bg:#141312;--card:#211f1d;--ink:#f0ece4;--mute:#aaa49a;--acc:#ff7a5c}}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-main{max-width:640px;margin:auto;padding:16px}
-h1{font:700 2rem Georgia,serif;margin:12px 0;border-bottom:4px solid var(--acc)}
-h2{font-size:.85rem;text-transform:uppercase;letter-spacing:.08em;color:var(--acc);margin-top:28px}
-article{background:var(--card);border-radius:14px;padding:14px 16px;margin:10px 0;box-shadow:0 2px 8px #0002}
-article>a{color:var(--ink);font:700 1.1rem/1.3 Georgia,serif;text-decoration:none}
-p{color:var(--mute);margin:8px 0}
-.f{display:inline-block;border:1px solid var(--acc);color:var(--acc);border-radius:99px;padding:5px 14px;text-decoration:none;font-size:.85rem}"""
+CSS = """:root{--bg:#fff;--ink:#111;--mute:#6b6b6b;--line:#e8e8e8}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--ink:#eee;--mute:#999;--line:#2a2a2a}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Noto Color Emoji",sans-serif}
+main{max-width:600px;margin:auto;padding:24px 20px}
+h1{font-size:1.4rem;font-weight:600}
+h2{font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--mute);margin:36px 0 0}
+article{padding:14px 0;border-bottom:1px solid var(--line)}
+article a{color:var(--ink);text-decoration:none;font-weight:600}
+p{color:var(--mute);margin:4px 0;font-size:.92rem}
+article a.f{color:var(--mute);font-size:.8rem;font-weight:400;text-decoration:underline}"""
+
+def song(today):
+    dates = " ".join(f'"{y}-{today:%m-%d}T00:00:00Z"^^xsd:dateTime'
+                     for y in range(1955, today.year + 1)
+                     if today.strftime("%m-%d") != "02-29" or y % 4 == 0)
+    q = f"""SELECT ?l ?a ?d WHERE {{ VALUES ?d {{ {dates} }}
+      ?s wdt:P577 ?d; wdt:P31 wd:Q134556; wikibase:sitelinks ?n; wdt:P175 ?p.
+      ?s rdfs:label ?l FILTER(lang(?l) IN ("it","en","mul"))
+      ?p rdfs:label ?a FILTER(lang(?a) IN ("it","en","mul")) }}
+      ORDER BY DESC(?n) LIMIT 1"""
+    url = "https://query.wikidata.org/sparql?" + urllib.parse.urlencode({"query": q, "format": "json"})
+    r = json.loads(get(url))["results"]["bindings"][0]
+    title, artist = r["l"]["value"], r["a"]["value"]
+    yt = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(f"{artist} {title}")
+    return f'<article>{link(f"{artist} – {title}", yt)}<p>Uscita il {today:%d/%m}/{r["d"]["value"][:4]}</p></article>'
 
 def card(s, bot, title, url, desc, button=True):
     out = f"<article>{link(title, url)}<p>{html.escape(desc)}</p>"
     if button:
         k = key(title)
         s["items"][k] = title
-        out += f'<a class="f" href="https://t.me/{bot}?start=f_{k}">⭐ Segui</a>'
+        out += f'<a class="f" href="https://t.me/{bot}?start=f_{k}">Segui</a>'
     return out + "</article>"
 
 def digest(s, today):
@@ -116,8 +131,8 @@ def digest(s, today):
     page = []
     ansa = "https://www.ansa.it/sito/notizie"
     sections = [
-        ("📚 Fumetti", lambda: search("fumetti nuove uscite", 4)),
-        ("🏎️ Formula 1", lambda: search("Formula 1", 2)),
+        ("Fumetti", lambda: search("fumetti nuove uscite", 4)),
+        ("Formula 1", lambda: search("Formula 1", 2)),
         ("🇮🇹 Italia", lambda: feed(f"{ansa}/cronaca/cronaca_rss.xml", 2)),
         ("🌍 Mondo", lambda: feed(f"{ansa}/mondo/mondo_rss.xml", 2)),
     ]
@@ -129,14 +144,18 @@ def digest(s, today):
             print(name, e)
             page.append("<p>Non disponibile oggi.</p>")
     try:
-        page.append(f"<h2>📜 Accadde oggi</h2><article>{html.escape(history(today))}</article>")
+        page.append(f"<h2>Accadde oggi</h2><article>{html.escape(history(today))}</article>")
     except Exception as e:
         print("storia", e)
+    try:
+        page.append("<h2>Canzone del giorno</h2>" + song(today))
+    except Exception as e:
+        print("canzone", e)
     for f in s["follow"]:
         try:
             new = [x for x in search(f["q"], 20) if key(x[0]) not in f["seen"]][:3]
             if new:
-                page.append(f"<h2>⭐ {html.escape(f['q'])}</h2>")
+                page.append(f"<h2>Seguite · {html.escape(f['q'])}</h2>")
                 page += [card(s, bot, *x, button=False) for x in new]
                 f["seen"] = (f["seen"] + [key(x[0]) for x in new])[-200:]
         except Exception as e:
@@ -146,7 +165,7 @@ def digest(s, today):
     with open("docs/index.html", "w", encoding="utf-8") as fh:
         fh.write(f'<!doctype html><html lang="it"><meta charset="utf-8">'
                  f'<meta name="viewport" content="width=device-width,initial-scale=1">'
-                 f'<title>{title}</title><style>{CSS}</style><main><h1>{title}</h1>{"".join(page)}</main></html>')
+                 f'<title>{title}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap"><style>{CSS}</style><main><h1>{title}</h1>{"".join(page)}</main></html>')
     s["avvisa"] = str(today)
 
 def notify(s):
