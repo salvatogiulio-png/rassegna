@@ -139,6 +139,13 @@ def card(s, bot, title, url, desc, button=True):
         out += f'<a class="f" href="https://t.me/{bot}?start=f_{k}">Segui</a>'
     return out + "</article>"
 
+def comics():
+    found = {}
+    for q in ("DC Comics fumetti uscite", "Marvel fumetti uscite", "Panini Comics uscite"):
+        new = [x for x in search(q, 10) if x[0] not in found]
+        found.update({x[0]: x for x in new[:2]})
+    return list(found.values())
+
 def digest(s, today):
     s["items"] = dict(list(s["items"].items())[-100:])
     bot = tg("getMe")["username"]
@@ -149,7 +156,7 @@ def digest(s, today):
         print("canzone", e)
     ansa = "https://www.ansa.it/sito/notizie"
     sections = [
-        ("Fumetti", lambda: search("fumetti nuove uscite", 4)),
+        ("Fumetti", comics),
         ("Formula 1", lambda: search("Formula 1", 2)),
         ("🇮🇹 Italia", lambda: feed(f"{ansa}/cronaca/cronaca_rss.xml", 2)),
         ("🌍 Mondo", lambda: feed(f"{ansa}/mondo/mondo_rss.xml", 2)),
